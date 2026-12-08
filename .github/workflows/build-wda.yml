@@ -4,27 +4,34 @@ on:
   workflow_dispatch:
     inputs:
       wda_ref:
-        description: "Appium WebDriverAgent tag or branch (e.g. v8.11.0 or master)"
+        description: "appium/appium-ios branch or tag (e.g. main)"
         required: false
-        default: "master"
+        default: "main"
 
 jobs:
   build-wda:
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
-      - name: Checkout WebDriverAgent
+      - name: Checkout Appium WebDriverAgent
         uses: actions/checkout@v4
         with:
-          repository: appium/WebDriverAgent
+          repository: appium/appium-ios
           ref: ${{ github.event.inputs.wda_ref }}
+          sparse-checkout: |
+            packages/webdriveragent
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer || true
+          xcodebuild -version
 
       - name: Build WebDriverAgentRunner (unsigned for iPhoneOS)
         run: |
+          PROJ_PATH=$(find . -maxdepth 4 -name "WebDriverAgent.xcodeproj" | head -n 1)
+          echo "Found project: $PROJ_PATH"
+          mkdir -p "$(dirname "$PROJ_PATH")/Resources/WebDriverAgent.bundle"
           xcodebuild build-for-testing \
-            -project WebDriverAgent.xcodeproj \
+            -project "$PROJ_PATH" \
             -scheme WebDriverAgentRunner \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
@@ -34,8 +41,10 @@ jobs:
 
       - name: Package Payload into IPA for Sideloadly
         run: |
+          APP_PATH=$(find build -name "WebDriverAgentRunner-Runner.app" -type d | head -n 1)
+          echo "Found app: $APP_PATH"
           mkdir -p dist/Payload
-          cp -R build/Build/Products/Debug-iphoneos/WebDriverAgentRunner-Runner.app dist/Payload/
+          cp -R "$APP_PATH" dist/Payload/
           cd dist
           zip -r WebDriverAgentRunner-Runner.ipa Payload
 
